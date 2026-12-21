@@ -38,3 +38,7 @@ coverage/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Screenshots and MP3 Folder/Symlinks
+mp3
+screenshots
