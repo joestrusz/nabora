@@ -4,7 +4,6 @@ import sharp from 'sharp';
 import { createWorker } from 'tesseract.js';
 import { createObjectCsvWriter } from 'csv-writer';
 import yts from 'yt-search';
-
 import { YtDlp } from 'ytdlp-nodejs';
 
 const ytdlp = new YtDlp();
@@ -12,8 +11,6 @@ const outputDir = path.resolve('./mp3');
 
 // Ensure the mp3 folder exists
 fs.mkdirSync(outputDir, { recursive: true });
-// Import your private library here:
-// import myPrivateLibrary from './my-private-library.js';
 
 const SCREENSHOTS_DIR = './screenshots';
 const OUTPUT_CSV = './pandora_tracks.csv';
@@ -26,6 +23,7 @@ const csvWriter = createObjectCsvWriter({
     { id: 'song', title: 'Song Title' },
     { id: 'artist', title: 'Artist Name' },
     { id: 'youtubeUrl', title: 'YouTube Link' },
+    { id: 'mp3FilePath', title: 'MP3 File Path' }, // <-- Added column
   ],
 });
 
@@ -53,27 +51,43 @@ async function findYouTubeLink(song, artist) {
 }
 
 /**
- * Custom hook to handle each resolved YouTube URL using your private library.
+ * Downloads the YouTube audio as an MP3 and returns the saved file path.
  * @param {string} youtubeUrl - The matched YouTube watch URL
  * @param {{ song: string, artist: string, filename: string }} trackInfo - Track metadata
+ * @returns {Promise<string>} The saved MP3 path or a status message
  */
 async function processYouTubeTrack(youtubeUrl, trackInfo) {
   if (!youtubeUrl || !youtubeUrl.startsWith('http')) {
-    console.log(`  -> Skipping custom handler (no valid URL for "${trackInfo.song}")`);
-    return;
+    console.log(`  -> Skipping download (no valid URL for "${trackInfo.song}")`);
+    return 'Skipped (No URL)';
   }
 
-const result = await ytdlp 
-  .download(youtubeUrl)
-  .extractAudio()
-  .audioFormat('mp3')
-  .output(outputDir)
-  .run();
-const mp3FilePath = result.filePaths[0];
-const mp3FileName = path.basename(mp3FilePath);
-console.log('  -> Saved File Name:', mp3FileName);
-console.log('  -> Saved Full Path:', mp3FilePath);
+  try {
+    const result = await ytdlp
+      .download(youtubeUrl)
+      .extractAudio()
+      .audioFormat('mp3')
+      .output(outputDir)
+      .run();
+
+    const mp3FilePath = result?.filePaths?.[0];
+
+    if (!mp3FilePath) {
+      console.log(`  -> Warning: Download finished, but no file path returned for "${trackInfo.song}"`);
+      return 'Unknown Path';
+    }
+
+    const mp3FileName = path.basename(mp3FilePath);
+    console.log('  -> Saved File Name:', mp3FileName);
+    console.log('  -> Saved Full Path:', mp3FilePath);
+
+    return mp3FilePath;
+  } catch (error) {
+    console.error(`  -> Download failed for "${trackInfo.song}":`, error.message);
+    return 'Download Failed';
+  }
 }
+
 async function isPandoraScreenshot(imagePath, metadata, worker) {
   const { width, height } = metadata;
 
@@ -211,14 +225,21 @@ async function processScreenshots() {
       const youtubeUrl = await findYouTubeLink(song, artist);
       console.log(`  -> YouTube: ${youtubeUrl}`);
 
-      // Pass the URL and track metadata to your custom hook before writing to CSV
-      await processYouTubeTrack(youtubeUrl, {
+      // Capture the returned mp3FilePath
+      const mp3FilePath = await processYouTubeTrack(youtubeUrl, {
         song,
         artist,
         filename: relativePath,
       });
 
-      records.push({ filename: relativePath, song, artist, youtubeUrl });
+      // Include mp3FilePath in the CSV record
+      records.push({
+        filename: relativePath,
+        song,
+        artist,
+        youtubeUrl,
+        mp3FilePath,
+      });
 
       await sleep(500);
     } catch (error) {
